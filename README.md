@@ -6,6 +6,10 @@ through **your own WireGuard or OpenVPN config**, using
 Custodia box, a Kiwi Fox browser — goes through the VPN, **TCP and UDP**, and
 nothing leaves any other way.
 
+> [!NOTE]
+> Made with the help of AI (Anthropic's Claude, GitHub Copilot) and tested before every release.
+> Mistakes can still happen: please [tell us](https://github.com/derlocke-ng/kiwi-plugin-vpn/issues).
+
 ## Install
 
 ```sh
