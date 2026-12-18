@@ -14,6 +14,13 @@ latest tag matching `^v?[0-9]+(\.[0-9]+){0,3}$`.
   donations; the docs and the source's (?) ask you to donate.
 - The module offers it as its free source (`free_sources`), so Kiwi Proxy and
   Kiwi Fox offer it to someone with no exit.
+- **Riseup over UDP**, faster than TCP for a VPN; a Riseup exit whose UDP does
+  not get through switches to TCP with the same certificate and keeps it.
+  `riseup:<location>:tcp` asks for TCP. Checked on the dev VM: UDP, a blocked
+  UDP path falling back to TCP in about a minute, and TCP when asked.
+- An inactivity timeout before an OpenVPN tunnel is up now counts as a server
+  that did not answer, so another server (or, for Riseup, TCP) is tried
+  instead of waiting out the two minutes.
 
 - **gluetun is pinned to release v3.41.3 by digest**, instead of `latest`
   (gluetun's development build). `tools/refresh-pins.sh` shows newer

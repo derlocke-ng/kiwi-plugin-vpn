@@ -627,6 +627,10 @@ class ServerGone(ProviderError):
 # gluetun's log when an OpenVPN server does not answer (it then waits and tries
 # the same one again).
 SERVER_GONE = (
+    # Before the tunnel is up, an inactivity timeout means the server never
+    # answered: over UDP that is how a path that drops it shows (measured on
+    # the dev VM, 18 Dec 2026), and another server, or TCP, is tried.
+    "Inactivity timeout (--ping-restart)",
     "Exiting due to fatal error",
     "All connections have been connect-retry-max",
     "TLS Error: TLS handshake failed",
@@ -688,8 +692,9 @@ class VpnProvider(TunnelProvider):
 
     def config_from(self, ctx, source: str) -> str:  # noqa: ARG002
         if (where := _riseup_source(source)) is not None:
+            location, proto = _riseup_where(where)
             try:
-                return riseup.build(where or None)
+                return riseup.build(location, proto=proto)
             except riseup.RiseupError as exc:
                 raise ProviderError(str(exc)) from exc
         return nm_config(source)
@@ -771,6 +776,9 @@ class VpnProvider(TunnelProvider):
                 text = secrets.lookup(lease, kind=CONFIG_KIND) if lease else None
                 many = text is not None and len(re.findall(r"(?m)^\s*remote\s", text)) > 1
                 if not many or tried >= 3:
+                    if text and _to_tcp(lease, text):
+                        tried = 0  # Riseup over TCP now: its servers, tried again
+                        continue
                     raise ProviderError(f"{exc} ({tried} tried)") from exc
 
     def down(self, ctx, *, lease=None):
@@ -786,11 +794,30 @@ def _riseup_source(source: str) -> str | None:
     """'' for Riseup's nearest location, its key for one of them, None for a
     source that is not Riseup's."""
     s = source.strip().lower()
-    if s == riseup.SOURCE:
-        return ""
-    if s.startswith(riseup.SOURCE + ":"):
-        return s.split(":", 1)[1]
+    if s == riseup.SOURCE or s.startswith(riseup.SOURCE + ":"):
+        return s[len(riseup.SOURCE) :].lstrip(":")
     return None
+
+
+def _riseup_where(spec: str) -> tuple[str | None, str]:
+    """'paris:tcp' -> ('paris', 'tcp'); 'tcp' -> (None, 'tcp'); '' -> (None, 'udp')."""
+    parts = [p for p in spec.split(":") if p]
+    proto = parts.pop() if parts and parts[-1] in riseup.PROTOS else "udp"
+    return (parts[0] if parts else None), proto
+
+
+def _to_tcp(lease: str, text: str) -> bool:
+    """A Riseup exit whose UDP does not get through (a network that lets only
+    TCP out): the same location and certificate over TCP, kept for next time.
+    False for anything else, and when that cannot be made."""
+    if riseup.location_of(text) is None or riseup.proto_of(text) != "udp":
+        return False
+    try:
+        tcp = riseup.over(text, "tcp")
+    except riseup.RiseupError:
+        return False
+    secrets.store(lease, tcp, kind=CONFIG_KIND)
+    return True
 
 
 def _renewed(lease: str, text: str) -> str:
@@ -801,7 +828,7 @@ def _renewed(lease: str, text: str) -> str:
     if not riseup.due(text):
         return text
     try:
-        fresh = riseup.build(riseup.location_of(text))
+        fresh = riseup.renew(text)
     except riseup.RiseupError as exc:
         end = riseup.cert_end(text)
         if end is not None and end > dt.datetime.now(dt.UTC):

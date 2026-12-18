@@ -507,3 +507,12 @@ def test_a_server_that_does_not_answer_is_left_for_another(
     stored["e2/vpnconfig"] = OVPN.replace("remote 203.0.113.2 1194\nremote 203.0.113.3 80\n", "")
     with pytest.raises(ProviderError, match=r"\(1 tried\)"):
         provider.up(ctx, lease="e2")  # one server: nothing else to try
+
+
+def test_an_inactivity_timeout_before_the_tunnel_is_up_is_a_server_that_did_not_answer(
+    provider, ctx, module, monkeypatch
+):
+    line = "INFO [openvpn] [UNDEF] Inactivity timeout (--ping-restart), restarting"
+    monkeypatch.setattr(podman, "logs", lambda name, tail=200: line)
+    with pytest.raises(module.ServerGone):
+        provider.tunnel_ready(ctx, "c")

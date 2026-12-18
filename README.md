@@ -49,6 +49,9 @@ kiwi-proxy add free --module vpn --from riseup          # the location nearest y
 kiwi-proxy add ams --module vpn --from riseup:amsterdam
 ```
 
+It runs over UDP; where UDP doesn't get through, the exit switches to TCP by
+itself and keeps it (`riseup:amsterdam:tcp` is TCP from the start).
+
 Each exit gets its own anonymous certificate, valid 28 days; a start with less
 than a week left gets a new one. A Riseup exit that runs past 28 days stops
 (nothing leaks) until you start it again. Riseup's exits are shared by many

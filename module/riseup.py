@@ -34,7 +34,8 @@ DONATE = "https://riseup.net/en/vpn"
 SOURCE = "riseup"
 MARK = "# kiwi-source: riseup"
 RENEW_DAYS = 7
-PORTS = ("1194", "80", "53")  # TCP, as the config checked on the dev VM
+PORTS = ("1194", "80", "53")
+PROTOS = ("udp", "tcp")  # UDP first: faster for a VPN; TCP when UDP does not get through
 TIMEOUT = 30
 AGENT = "kiwi-proxy"  # nothing about the user or the machine
 LIMIT = 1 << 20
@@ -132,9 +133,10 @@ def locations(svc: dict) -> list[dict]:
     return out
 
 
-def _openvpn(gateway: dict) -> dict | None:
+def _openvpn(gateway: dict, proto: str | None = None) -> dict | None:
+    """The gateway's OpenVPN transport, over `proto` when given."""
     for t in gateway.get("capabilities", {}).get("transport", []):
-        if t.get("type") == "openvpn" and "tcp" in t.get("protocols", []):
+        if t.get("type") == "openvpn" and (proto is None or proto in t.get("protocols", [])):
             return t
     return None
 
@@ -165,36 +167,43 @@ def find(svc: dict, wanted: str) -> dict:
     raise RiseupError(f"Riseup has no location {wanted!r}; one of {names}")
 
 
-def build(location: str | None = None, *, svc=None, ca_pem=None, cert=None) -> str:
-    """A whole OpenVPN config for one location (None: the nearest), with a new
-    client certificate."""
+def build(
+    location: str | None = None, *, proto: str = "udp", svc=None, ca_pem=None, cert=None
+) -> str:
+    """A whole OpenVPN config for one location (None: the nearest) over `proto`,
+    with a new client certificate unless `cert` is given."""
+    if proto not in PROTOS:
+        raise RiseupError(f"Riseup VPN runs over {' or '.join(PROTOS)}, not {proto!r}")
     svc = svc or service()
     loc = find(svc, location) if location else nearest(svc)
     ca_pem = ca_pem or ca()
     crt, key = cert or client_cert()
     remotes = []
     for g in svc["gateways"]:
-        t = _openvpn(g) if g.get("location") == loc["id"] else None
+        t = _openvpn(g, proto) if g.get("location") == loc["id"] else None
         if not t or not g.get("ip_address"):
             continue
         for port in PORTS:
             if port in t.get("ports", []):
                 remotes.append(f"remote {g['ip_address']} {port} # {g.get('host', '')}")
     if not remotes:
-        raise RiseupError(f"Riseup lists no OpenVPN server in {loc['name']}")
+        raise RiseupError(f"Riseup lists no OpenVPN server over {proto.upper()} in {loc['name']}")
+    # Over UDP a blocked path shows only as a handshake that never ends: give it
+    # 20 seconds a server instead of OpenVPN's 60, so another (or TCP) is tried.
+    timing = ["hand-window 20"] if proto == "udp" else ["server-poll-timeout 10"]
     return "\n".join([
         f"{MARK} {loc['id']}",
         f"# Riseup VPN, {loc['name']} ({loc['country']}): free, run on donations — {DONATE}",
         "client",
         "dev tun",
-        "proto tcp",
+        f"proto {proto}",
         "nobind",
         "remote-random",
         *remotes,
         "persist-key",
         "persist-tun",
         "keepalive 10 20",
-        "server-poll-timeout 10",
+        *timing,
         "cipher AES-256-GCM",
         "data-ciphers AES-256-GCM",
         "tls-version-min 1.2",
@@ -217,6 +226,30 @@ def location_of(text: str) -> str | None:
     if first.startswith(MARK):
         return first[len(MARK) :].strip() or None
     return None
+
+
+def proto_of(text: str) -> str:
+    m = re.search(r"(?m)^\s*proto\s+(\w+)", text)
+    return m.group(1).lower() if m else "udp"
+
+
+def _block(text: str, tag: str) -> str | None:
+    m = re.search(rf"<{tag}>\s*(.*?)\s*</{tag}>", text, re.S)
+    return m.group(1) if m else None
+
+
+def renew(text: str) -> str:
+    """The same location and protocol, Riseup's current servers, a new certificate."""
+    return build(location_of(text), proto=proto_of(text))
+
+
+def over(text: str, proto: str) -> str:
+    """The same location and certificate over another protocol (UDP that does
+    not get through: TCP)."""
+    ca_pem, crt, key = _block(text, "ca"), _block(text, "cert"), _block(text, "key")
+    if not (ca_pem and crt and key):
+        raise RiseupError("this Riseup config has no certificate to keep")
+    return build(location_of(text), proto=proto, ca_pem=ca_pem, cert=(crt, key))
 
 
 def cert_end(text: str) -> dt.datetime | None:

@@ -90,6 +90,7 @@ def test_a_config_for_one_location(module, api):
     assert module.riseup.location_of(text) == "Paris"
     remotes = [ln for ln in text.splitlines() if ln.startswith("remote ")]
     assert len(remotes) == 6 and all("198.51.100.2" in r or "198.51.100.3" in r for r in remotes)
+    assert "proto udp" in text and "hand-window 20" in text, "UDP by default"
     assert "<ca>" in text and "<cert>" in text and "<key>" in text
     assert "riseup.net/en/vpn" in text, "the donation page is named in the config"
     # The VPN plugin's own check takes it as a full-tunnel OpenVPN config.
@@ -185,3 +186,71 @@ def test_riseup_down_with_an_expired_certificate_says_why(module, api, monkeypat
 
 def test_an_ordinary_config_is_never_renewed(module, api):
     assert not module.riseup.due("client\nremote 192.0.2.1 1194\n")
+
+
+# ------------------------------------------------------------ UDP, then TCP
+def test_tcp_when_asked(provider, api, ctx):
+    text = provider.config_from(ctx, "riseup:paris:tcp")
+    assert "proto tcp" in text and "server-poll-timeout 10" in text and "hand-window" not in text
+    assert module_proto(provider, ctx, "riseup:tcp") == "tcp"
+    assert module_proto(provider, ctx, "riseup") == "udp"
+
+
+def module_proto(provider, ctx, source):
+    import re
+
+    return re.search(r"(?m)^proto (\w+)", provider.config_from(ctx, source)).group(1)
+
+
+def test_switching_to_tcp_keeps_the_location_and_certificate(module, api):
+    udp = module.riseup.build("amsterdam")
+    api["calls"].clear()
+    tcp = module.riseup.over(udp, "tcp")
+    assert "proto tcp" in tcp and module.riseup.location_of(tcp) == "Amsterdam"
+    assert module.riseup._block(tcp, "cert") == module.riseup._block(udp, "cert")
+    assert not any(u.endswith("/cert") for u in api["calls"]), "no new certificate for it"
+
+
+def test_a_renewal_keeps_the_protocol(module, api):
+    tcp = module.riseup.build("paris", proto="tcp")
+    assert "proto tcp" in module.riseup.renew(tcp)
+
+
+def test_udp_that_does_not_get_through_falls_back_to_tcp(provider, module, api, ctx, monkeypatch):
+    store = {"exit-1": module.riseup.build("paris")}
+    monkeypatch.setattr(module.secrets, "lookup", lambda lease, kind=None: store.get(lease))
+    monkeypatch.setattr(
+        module.secrets, "store", lambda lease, text, kind=None, **k: store.update({lease: text})
+    )
+    tried = []
+
+    def up(self, ctx, *, lease=None, country=None, **kw):
+        proto = module.riseup.proto_of(store[lease])
+        tried.append(proto)
+        if proto == "udp":
+            raise module.ServerGone("the VPN server did not answer")
+        return "up"
+
+    monkeypatch.setattr(module.TunnelProvider, "up", up)
+    assert provider.up(ctx, lease="exit-1") == "up"
+    assert tried == ["udp", "udp", "udp", "tcp"]
+    assert "proto tcp" in store["exit-1"], "kept for next time"
+
+
+def test_tcp_that_fails_too_says_so(provider, module, api, ctx, monkeypatch):
+    store = {"exit-1": module.riseup.build("paris")}
+    monkeypatch.setattr(module.secrets, "lookup", lambda lease, kind=None: store.get(lease))
+    monkeypatch.setattr(
+        module.secrets, "store", lambda lease, text, kind=None, **k: store.update({lease: text})
+    )
+
+    def up(self, ctx, *, lease=None, country=None, **kw):
+        raise module.ServerGone("the VPN server did not answer")
+
+    monkeypatch.setattr(module.TunnelProvider, "up", up)
+    with pytest.raises(module.ProviderError, match="did not answer"):
+        provider.up(ctx, lease="exit-1")
+
+
+def test_an_ordinary_udp_config_never_turns_into_tcp(module):
+    assert not module._to_tcp("exit-1", "client\nproto udp\nremote 192.0.2.1 1194\n")
