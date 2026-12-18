@@ -686,6 +686,16 @@ class VpnProvider(TunnelProvider):
             )
         return out
 
+    def tunnel_due(self, ctx, lease: str | None) -> str | None:  # noqa: ARG002
+        """kiwi-proxy 0.31's daily look: a running Riseup exit whose certificate
+        ends within a week wants a fresh start (which renews it), before OpenVPN's
+        next reconnect would fail."""
+        text = secrets.lookup(lease, kind=CONFIG_KIND) if lease else None
+        if not text or not riseup.due(text):
+            return None
+        end = riseup.cert_end(text)
+        return f"its Riseup certificate ends {end:%Y-%m-%d}" if end else "its Riseup certificate"
+
     def source_help(self, ctx, source: str) -> str | None:  # noqa: ARG002
         """The why behind a source's (?): Riseup's is who runs it and what it costs them."""
         return riseup.HELP if _riseup_source(source) is not None else None

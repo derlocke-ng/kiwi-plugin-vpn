@@ -6,6 +6,10 @@ latest tag matching `^v?[0-9]+(\.[0-9]+){0,3}$`.
 
 ## [Unreleased]
 
+- **A running Riseup exit renews its certificate** before it ends: kiwi-proxy
+  0.31's daily `maintain` asks the module (`tunnel_due`), and restarts the
+  tunnel inside its namespace, under the browsers and boxes on it.
+
 ## [0.8.0] - 2026-12-18
 
 - **Riseup VPN as a free source:** `kiwi-proxy add NAME --module vpn --from

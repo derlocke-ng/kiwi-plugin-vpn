@@ -254,3 +254,18 @@ def test_tcp_that_fails_too_says_so(provider, module, api, ctx, monkeypatch):
 
 def test_an_ordinary_udp_config_never_turns_into_tcp(module):
     assert not module._to_tcp("exit-1", "client\nproto udp\nremote 192.0.2.1 1194\n")
+
+
+def test_a_running_riseup_exit_is_due_a_week_before_its_end(
+    provider, module, api, ctx, monkeypatch
+):
+    store = {}
+    monkeypatch.setattr(module.secrets, "lookup", lambda lease, kind=None: store.get(lease))
+    api["cert_days"] = 3
+    store["exit-1"] = module.riseup.build("paris")
+    assert "Riseup certificate ends" in provider.tunnel_due(ctx, "exit-1")
+    api["cert_days"] = 28
+    store["exit-1"] = module.riseup.build("paris")
+    assert provider.tunnel_due(ctx, "exit-1") is None
+    store["exit-2"] = "client\\nremote 192.0.2.1 1194\\n"
+    assert provider.tunnel_due(ctx, "exit-2") is None, "not Riseup: never"
