@@ -52,6 +52,17 @@ def _hermetic(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_network(module, monkeypatch):
+    """No test asks Riseup (or anything) over the network; tests of the Riseup
+    source hand in recorded answers."""
+
+    def refuse(url, **_k):
+        raise module.riseup.RiseupError(f"a unit test asked the network: {url}")
+
+    monkeypatch.setattr(module.riseup, "_get", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _no_ping(module, monkeypatch):
     """No test pings anything: by default a VPN server here does not answer pings,
     so a config's MTU is used as it is. Tests of the fit give their own."""

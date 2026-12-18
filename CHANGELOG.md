@@ -6,6 +6,15 @@ latest tag matching `^v?[0-9]+(\.[0-9]+){0,3}$`.
 
 ## [Unreleased]
 
+- **Riseup VPN as a free source:** `kiwi-proxy add NAME --module vpn --from
+  riseup` (the location nearest your time zone) or `--from riseup:<location>`,
+  and in **Import…** in the app. No account: each exit gets an anonymous
+  certificate from Riseup, checked against Riseup's published CA fingerprint,
+  and a new one when a start finds less than a week left. Riseup runs it on
+  donations; the docs and the source's (?) ask you to donate.
+- The module offers it as its free source (`free_sources`), so Kiwi Proxy and
+  Kiwi Fox offer it to someone with no exit.
+
 - **gluetun is pinned to release v3.41.3 by digest**, instead of `latest`
   (gluetun's development build). `tools/refresh-pins.sh` shows newer
   releases. Workflow actions are pinned to commit SHAs.

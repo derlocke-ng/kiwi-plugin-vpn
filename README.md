@@ -36,8 +36,24 @@ Or one NetworkManager already has: `kiwi-proxy module sources vpn` lists them,
 `kiwi-proxy add home --module vpn --from "My VPN"` takes one.
 
 In Kiwi Proxy: **New exit → Source: vpn → Config: Choose…** (a file) or
-**Import…** (NetworkManager). Add as many VPN exits
+**Import…** (NetworkManager, or Riseup). Add as many VPN exits
 as you like; each runs its own tunnel.
+
+## Free VPN
+
+[Riseup VPN](https://riseup.net/en/vpn) is free, needs no account and keeps
+no logs of your address:
+
+```sh
+kiwi-proxy add free --module vpn --from riseup          # the location nearest your time zone
+kiwi-proxy add ams --module vpn --from riseup:amsterdam
+```
+
+Each exit gets its own anonymous certificate, valid 28 days; a start with less
+than a week left gets a new one. A Riseup exit that runs past 28 days stops
+(nothing leaks) until you start it again. Riseup's exits are shared by many
+users in a few cities. **Riseup runs the service on donations**, about $60 a
+person a year: if you use it, please [donate](https://riseup.net/en/vpn).
 
 - **For the internet (WAN).** A WireGuard config must route `0.0.0.0/0`; one that
   only reaches a few subnets is refused.

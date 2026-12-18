@@ -377,7 +377,9 @@ def test_the_module_offers_what_networkmanager_has(provider, module, ctx, monkey
 
     monkeypatch.setattr(module, "_run", run)
     found = provider.config_sources(ctx)
+    # Riseup did not answer (no network in tests): its nearest location alone, first.
     assert [(s.id, s.label, s.detail) for s in found] == [
+        ("riseup", "Riseup VPN (free)", "the nearest location"),
         ("u-1", "home", "WireGuard"),
         ("u-2", "riseup", "OpenVPN"),
     ]

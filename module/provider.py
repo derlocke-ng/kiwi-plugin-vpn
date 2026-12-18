@@ -20,6 +20,7 @@ A VPN exit is for the internet (WAN): a WireGuard config must route 0.0.0.0/0.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import ipaddress
 import json
@@ -34,6 +35,25 @@ from pathlib import Path
 from kiwi_proxy import podman, secrets
 from kiwi_proxy.models import ContainerSpec, Lease, ProviderManifest
 from kiwi_proxy.providers.base import ProviderError, TunnelProvider
+
+
+def _sibling(name: str):
+    """A file beside this one (kiwi-proxy loads provider.py by path, not as a
+    package)."""
+    import importlib.util
+    import sys
+
+    key = f"{__name__}_{name}"
+    if key in sys.modules:
+        return sys.modules[key]
+    spec = importlib.util.spec_from_file_location(key, Path(__file__).with_name(f"{name}.py"))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[key] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+riseup = _sibling("riseup")
 
 # Pinned to a release by digest: "latest" is gluetun's development build.
 # tools/refresh-pins.sh shows newer releases; one is taken after a run on the
@@ -633,11 +653,45 @@ class VpnProvider(TunnelProvider):
     def with_login(self, text: str, user: str, password: str) -> str:
         return with_login(text, user, password)
 
-    def config_sources(self, ctx) -> list[Lease]:  # noqa: ARG002
-        """Configs this machine has: NetworkManager's WireGuard and OpenVPN connections."""
-        return nm_sources()
+    def config_sources(self, ctx) -> list[Lease]:
+        """Configs this machine has (NetworkManager's WireGuard and OpenVPN
+        connections), and Riseup's free VPN, by location."""
+        found = self.free_sources(ctx)
+        # No NetworkManager here: Riseup's are still there.
+        with contextlib.suppress(OSError, ProviderError, subprocess.SubprocessError):
+            found += nm_sources()
+        return found
+
+    def free_sources(self, ctx) -> list[Lease]:  # noqa: ARG002
+        """Sources that need no account: Riseup VPN, the nearest location first,
+        then each one. Without an answer from Riseup, the nearest alone."""
+        try:
+            svc = riseup.service()
+        except riseup.RiseupError:
+            return [Lease(id="riseup", label="Riseup VPN (free)", detail="the nearest location")]
+        near = riseup.nearest(svc)
+        out = [Lease(id="riseup", label="Riseup VPN (free)", detail=f"nearest: {near['name']}")]
+        for loc in riseup.locations(svc):
+            n = loc["servers"]
+            out.append(
+                Lease(
+                    id=f"riseup:{loc['key']}",
+                    label=f"Riseup VPN (free), {loc['name']}",
+                    detail=f"{loc['country']} · {n} server{'s' if n != 1 else ''}",
+                )
+            )
+        return out
+
+    def source_help(self, ctx, source: str) -> str | None:  # noqa: ARG002
+        """The why behind a source's (?): Riseup's is who runs it and what it costs them."""
+        return riseup.HELP if _riseup_source(source) is not None else None
 
     def config_from(self, ctx, source: str) -> str:  # noqa: ARG002
+        if (where := _riseup_source(source)) is not None:
+            try:
+                return riseup.build(where or None)
+            except riseup.RiseupError as exc:
+                raise ProviderError(str(exc)) from exc
         return nm_config(source)
 
     def tunnel_spec(self, ctx, *, lease=None, country=None):
@@ -647,6 +701,7 @@ class VpnProvider(TunnelProvider):
                 "this VPN exit has no config; add one: "
                 "kiwi-proxy add NAME --module vpn --config FILE"
             )
+        text = _renewed(lease, text)
         if (key := wireguard_key(text)) and (other := _key_in_use(lease, key)):
             raise ProviderError(
                 f"exit {other!r} is up with the same WireGuard key to the same server; "
@@ -725,6 +780,37 @@ class VpnProvider(TunnelProvider):
 
     def leases(self, ctx):
         return []  # one config per exit, not a list to choose from
+
+
+def _riseup_source(source: str) -> str | None:
+    """'' for Riseup's nearest location, its key for one of them, None for a
+    source that is not Riseup's."""
+    s = source.strip().lower()
+    if s == riseup.SOURCE:
+        return ""
+    if s.startswith(riseup.SOURCE + ":"):
+        return s.split(":", 1)[1]
+    return None
+
+
+def _renewed(lease: str, text: str) -> str:
+    """A Riseup config whose certificate ends within a week gets a new one (and
+    Riseup's current servers for its location) before the start; stored as the
+    exit's config. Riseup not answering: a certificate still valid is used and
+    the start goes on; an expired one stops it, saying why."""
+    if not riseup.due(text):
+        return text
+    try:
+        fresh = riseup.build(riseup.location_of(text))
+    except riseup.RiseupError as exc:
+        end = riseup.cert_end(text)
+        if end is not None and end > dt.datetime.now(dt.UTC):
+            return text
+        raise ProviderError(
+            f"this Riseup exit's certificate has expired and a new one could not be had: {exc}"
+        ) from exc
+    secrets.store(lease, fresh, kind=CONFIG_KIND)
+    return fresh
 
 
 PROVIDER = VpnProvider()
