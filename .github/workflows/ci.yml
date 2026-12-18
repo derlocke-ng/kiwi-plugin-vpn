@@ -27,6 +27,13 @@ jobs:
       - run: pip install pydantic pytest ruff
       - run: ruff check module tests && ruff format --check module tests
       - run: bash -n install.sh
-      - run: python -m pytest tests/unit -q
+      # KIWI_PROXY_SRC named explicitly: a wrong path fails the run instead of
+      # skipping every test. The unit tests never run podman (tests/unit/conftest.py);
+      # the images are built and run in images.yml.
+      - name: unit tests, and that they ran
+        shell: bash
+        run: |
+          python -m pytest tests/unit -q -p no:cacheprovider | tee pytest.out
+          grep -Eq '^[0-9]+ passed' pytest.out || { echo "no unit tests ran"; exit 1; }
         env:
           KIWI_PROXY_SRC: ${{ github.workspace }}/kiwi-proxy/src

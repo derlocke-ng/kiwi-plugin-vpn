@@ -17,9 +17,13 @@ REPO = Path(__file__).resolve().parents[2]
 
 def _find_kiwi_proxy_src() -> Path | None:
     env = os.environ.get("KIWI_PROXY_SRC")
-    candidates = [Path(env)] if env else []
-    candidates += [REPO.parent / "kiwi-proxy" / "src", Path.home() / "kiwi-proxy" / "src"]
-    for c in candidates:
+    if env:
+        # Named explicitly (CI does): that one or an error, never a skip, so a
+        # wrong path cannot turn the whole suite into "0 tests, all green".
+        if not (Path(env) / "kiwi_proxy" / "providers" / "base.py").exists():
+            raise pytest.UsageError(f"KIWI_PROXY_SRC={env} holds no kiwi_proxy package")
+        return Path(env)
+    for c in (REPO.parent / "kiwi-proxy" / "src", Path.home() / "kiwi-proxy" / "src"):
         if (c / "kiwi_proxy" / "providers" / "base.py").exists():
             return c
     return None
@@ -90,3 +94,34 @@ def ctx(manifest, tmp_path):
         image=manifest.image or f"kiwi-proxy/{manifest.name}:latest",
         socks_port=manifest.socks_port,
     )
+
+
+# ------------------------------------------------------------ no real podman
+class UnexpectedPodman(AssertionError):
+    pass
+
+
+class _NoPodman:
+    """Stands in for the subprocess module inside kiwi_proxy.podman: a unit test
+    that reaches the real podman fails here on every machine, instead of
+    building images where podman works and failing where it does not."""
+
+    def __getattr__(self, name):
+        import subprocess
+
+        return getattr(subprocess, name)
+
+    @staticmethod
+    def run(args, *a, **kw):
+        import subprocess
+
+        if args and str(args[0]).rsplit("/", 1)[-1] == "podman":
+            raise UnexpectedPodman(f"a unit test ran podman: {' '.join(map(str, args))}")
+        return subprocess.run(args, *a, **kw)
+
+
+@pytest.fixture(autouse=True)
+def _no_podman(monkeypatch):
+    from kiwi_proxy import podman
+
+    monkeypatch.setattr(podman, "subprocess", _NoPodman())
