@@ -6,6 +6,13 @@ latest tag matching `^v?[0-9]+(\.[0-9]+){0,3}$`.
 
 ## [Unreleased]
 
+- **gluetun is pinned to release v3.41.3 by digest**, instead of `latest`
+  (gluetun's development build). `tools/refresh-pins.sh` shows newer
+  releases. Workflow actions are pinned to commit SHAs.
+- A WireGuard tunnel on a gluetun release is recognised as up: releases log
+  "Wireguard setup is complete", the development build wrote it in lower case,
+  and only that was matched.
+
 ## [0.7.0] - 2026-11-13
 
 ### Added

@@ -17,6 +17,9 @@ kiwi install kiwi-plugin-vpn
 kiwi-proxy module setup vpn     # pulls gluetun
 ```
 
+gluetun is a release pinned by digest, not its `latest` development build;
+`tools/refresh-pins.sh` shows newer releases.
+
 ## Use
 
 One config per exit, as your VPN gives it to you: a WireGuard `.conf` or an

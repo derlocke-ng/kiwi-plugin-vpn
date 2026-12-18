@@ -213,6 +213,8 @@ def test_ready_when_openvpn_or_wireguard_says_so(provider, ctx, monkeypatch):
     for line, ready in (
         ("[openvpn] Initialization Sequence Completed", True),
         ("[vpn] wireguard setup is complete. Note wireguard is a silent protocol", True),
+        # gluetun v3.41.3, the pinned release, as it really writes it
+        ("INFO [wireguard] Wireguard setup is complete. Note Wireguard is a silent protocol", True),
         ("[openvpn] TLS Error: client->client", False),
     ):
         monkeypatch.setattr(podman, "logs", lambda name, tail=200, line=line: line)

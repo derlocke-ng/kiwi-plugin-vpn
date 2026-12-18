@@ -35,7 +35,13 @@ from kiwi_proxy import podman, secrets
 from kiwi_proxy.models import ContainerSpec, Lease, ProviderManifest
 from kiwi_proxy.providers.base import ProviderError, TunnelProvider
 
-GLUETUN_IMAGE = "docker.io/qmcgaw/gluetun:latest"
+# Pinned to a release by digest: "latest" is gluetun's development build.
+# tools/refresh-pins.sh shows newer releases; one is taken after a run on the
+# dev VM (WireGuard and OpenVPN).
+GLUETUN_IMAGE = (
+    "docker.io/qmcgaw/gluetun:v3.41.3"
+    "@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027"
+)
 CONFIG_KIND = "vpnconfig"
 WIREGUARD_TARGET = "/gluetun/wireguard/wg0.conf"
 OPENVPN_TARGET = "/gluetun/custom.conf"
@@ -686,7 +692,8 @@ class VpnProvider(TunnelProvider):
         sooner than a timeout when it will not come up: a refused login, or an
         OpenVPN server that does not answer (up() then tries another)."""
         logs = podman.logs(container, tail=200)
-        if any(mark in logs for mark in READY_MARKS):
+        # Case aside: gluetun's releases write "Wireguard", its development build "wireguard".
+        if any(mark.lower() in logs.lower() for mark in READY_MARKS):
             return True
         if "AUTH_FAILED" in logs:
             raise LoginRefused(
