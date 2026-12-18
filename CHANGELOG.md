@@ -6,6 +6,8 @@ latest tag matching `^v?[0-9]+(\.[0-9]+){0,3}$`.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
 - **Riseup VPN as a free source:** `kiwi-proxy add NAME --module vpn --from
   riseup` (the location nearest your time zone) or `--from riseup:<location>`,
   and in **Import…** in the app. No account: each exit gets an anonymous
